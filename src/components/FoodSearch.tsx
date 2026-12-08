@@ -12,8 +12,8 @@ import {
   TabsList,
   TabsTrigger,
 } from "@/components/ui/tabs";
-import { Button } from "@/components/ui/button";
-import { Loader2, ScanLine } from "lucide-react";
+import { BarcodeScanner } from "@/components/BarcodeScanner";
+import { Loader2 } from "lucide-react";
 
 interface FoodSearchProps {
   onSelect: (item: FoodItem) => void;
@@ -141,9 +141,7 @@ export function FoodSearch({ onSelect }: FoodSearchProps) {
               value={barcodeQuery}
               onChange={(e) => setBarcodeQuery(e.target.value)}
             />
-            <Button variant="outline" size="icon" disabled title="Kamera-Scan folgt">
-              <ScanLine className="w-4 h-4" />
-            </Button>
+            <BarcodeScanner onDetected={(code) => setBarcodeQuery(code)} />
           </div>
         </div>
 
