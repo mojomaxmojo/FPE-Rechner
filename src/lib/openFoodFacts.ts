@@ -44,8 +44,15 @@ function getRequiredNumber(
   return num !== undefined && num >= 0 ? num : undefined;
 }
 
+const SEARCH_A_LICIOUS_BASE_URL = "https://search.openfoodfacts.org";
+
 /**
- * Search Open Food Facts for products matching the query.
+ * Search Open Food Facts via Search-a-licious (relevance-ranked full-text
+ * search with localized names, e.g. German).
+ *
+ * Note: the v2 /api/v2/search endpoint does not support full-text search
+ * (search_terms is ignored there); Search-a-licious is the recommended
+ * replacement per the OFF API docs.
  */
 export async function searchOffProducts(query: string): Promise<unknown[]> {
   const trimmed = query.trim();
@@ -53,14 +60,10 @@ export async function searchOffProducts(query: string): Promise<unknown[]> {
     return [];
   }
 
-  // Use the legacy search endpoint: the v2 endpoint currently ignores
-  // search_terms and returns the same products for every query.
-  const url = new URL("/cgi/search.pl", OFF_API_BASE_URL);
-  url.searchParams.set("search_terms", trimmed);
-  url.searchParams.set("search_simple", "1");
-  url.searchParams.set("json", "1");
+  const url = new URL("/search", SEARCH_A_LICIOUS_BASE_URL);
+  url.searchParams.set("q", trimmed);
+  url.searchParams.set("langs", "de,en");
   url.searchParams.set("page_size", String(OFF_SEARCH_PAGE_SIZE));
-  url.searchParams.set("lc", OFF_SEARCH_LANGUAGE);
   url.searchParams.set(
     "fields",
     "code,product_name,brands,nutriments",
@@ -76,8 +79,8 @@ export async function searchOffProducts(query: string): Promise<unknown[]> {
     throw new Error(`Open Food Facts search failed: ${response.status}`);
   }
 
-  const data = (await response.json()) as { products?: unknown[] };
-  return data.products ?? [];
+  const data = (await response.json()) as { hits?: unknown[] };
+  return data.hits ?? [];
 }
 
 /**
@@ -125,8 +128,17 @@ export function mapOffProductToFoodItem(product: unknown): FoodItem | null {
   const p = product as Record<string, unknown>;
   const nutriments = (p.nutriments as Record<string, unknown>) ?? {};
 
+  // kcal: prefer energy-kcal_100g; fall back to kJ converted to kcal.
+  let kcal = getRequiredNumber(nutriments["energy-kcal_100g"]);
+  if (kcal === undefined) {
+    const kj = getRequiredNumber(nutriments["energy-kj_100g"]) ?? getRequiredNumber(nutriments["energy_100g"]);
+    if (kj !== undefined) {
+      kcal = kj / 4.184;
+    }
+  }
+
   const nutrientsPer100g: NutrientValues = {
-    kcal: getRequiredNumber(nutriments["energy-kcal_100g"]) ?? 0,
+    kcal: kcal ?? 0,
     carbsG: getRequiredNumber(nutriments["carbohydrates_100g"]) ?? 0,
     fiberG: getRequiredNumber(nutriments["fiber_100g"]) ?? 0,
     proteinG: getRequiredNumber(nutriments["proteins_100g"]) ?? 0,
@@ -145,7 +157,7 @@ export function mapOffProductToFoodItem(product: unknown): FoodItem | null {
 
   // All five required values must be present (>= 0) for FPE calculation.
   if (
-    getRequiredNumber(nutriments["energy-kcal_100g"]) === undefined ||
+    kcal === undefined ||
     getRequiredNumber(nutriments["carbohydrates_100g"]) === undefined ||
     getRequiredNumber(nutriments["fiber_100g"]) === undefined ||
     getRequiredNumber(nutriments["proteins_100g"]) === undefined ||
@@ -159,10 +171,17 @@ export function mapOffProductToFoodItem(product: unknown): FoodItem | null {
       ? p.product_name.trim()
       : "Unbekanntes Produkt";
 
-  const brand =
-    typeof p.brands === "string" && p.brands.trim().length > 0
-      ? p.brands.split(",")[0].trim()
-      : undefined;
+  let brand: string | undefined;
+  if (Array.isArray(p.brands)) {
+    const first = p.brands.find((b) => typeof b === "string" && b.trim().length > 0);
+    brand = typeof first === "string" ? first.trim() : undefined;
+  } else if (typeof p.brands === "string" && p.brands.trim().length > 0) {
+    brand = p.brands.split(",")[0].trim();
+  }
+  // Remove the language/namespace prefix used by Search-a-licious ("xx:Milbona").
+  if (brand) {
+    brand = brand.replace(/^xx:/, "");
+  }
 
   const code =
     typeof p.code === "string" && p.code.trim().length > 0
