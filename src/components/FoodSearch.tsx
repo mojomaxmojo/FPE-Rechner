@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useFoodSearch } from "@/hooks/useFoodSearch";
 import { useDebounce } from "@/hooks/useDebounce";
 import { searchStaples } from "@/lib/staples";
+import { addToCache, searchCache, getCachedFoods } from "@/lib/offCache";
 import type { FoodItem } from "@/types/nutrition";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -54,7 +55,26 @@ export function FoodSearch({ onSelect }: FoodSearchProps) {
   const stapleResults =
     query.trim().length > 0 ? searchStaples(query, 20) : [];
 
+  // Products remembered from earlier online searches — always available offline.
+  const cachedResults = useMemo(
+    () => (query.trim().length > 0 ? searchCache(query, 20) : []),
+    [query],
+  );
+
   const isBarcode = /^\d{8,14}$/.test(barcodeQuery.replace(/[\s\-]/g, ""));
+
+  const barcodeCached = useMemo(() => {
+    if (!isBarcode) return null;
+    const normalized = barcodeQuery.replace(/[\s\-]/g, "");
+    return (
+      getCachedFoods().find((item) => item.id === `off:${normalized}`) ?? null
+    );
+  }, [isBarcode, barcodeQuery]);
+
+  const handleSelect = (item: FoodItem) => {
+    addToCache(item);
+    onSelect(item);
+  };
 
   return (
     <Tabs defaultValue="staples" className="w-full">
@@ -79,8 +99,19 @@ export function FoodSearch({ onSelect }: FoodSearchProps) {
         {stapleResults.length > 0 && (
           <div className="space-y-2 max-h-72 overflow-y-auto">
             {stapleResults.map((item) => (
-              <FoodItemCard key={item.id} item={item} onSelect={onSelect} />
+              <FoodItemCard key={item.id} item={item} onSelect={handleSelect} />
             ))}
+          </div>
+        )}
+
+        {cachedResults.length > 0 && (
+          <div className="space-y-2">
+            <p className="text-xs text-muted-foreground">Gemerkt (offline verfügbar)</p>
+            <div className="space-y-2 max-h-72 overflow-y-auto">
+              {cachedResults.map((item) => (
+                <FoodItemCard key={item.id} item={item} onSelect={handleSelect} />
+              ))}
+            </div>
           </div>
         )}
 
@@ -119,8 +150,19 @@ export function FoodSearch({ onSelect }: FoodSearchProps) {
         {online.data && online.data.length > 0 && (
           <div className="space-y-2 max-h-72 overflow-y-auto">
             {online.data.map((item) => (
-              <FoodItemCard key={item.id} item={item} onSelect={onSelect} />
+              <FoodItemCard key={item.id} item={item} onSelect={handleSelect} />
             ))}
+          </div>
+        )}
+
+        {cachedResults.length > 0 && (
+          <div className="space-y-2">
+            <p className="text-xs text-muted-foreground">Gemerkt (offline verfügbar)</p>
+            <div className="space-y-2 max-h-72 overflow-y-auto">
+              {cachedResults.map((item) => (
+                <FoodItemCard key={item.id} item={item} onSelect={handleSelect} />
+              ))}
+            </div>
           </div>
         )}
 
@@ -159,8 +201,15 @@ export function FoodSearch({ onSelect }: FoodSearchProps) {
         {isBarcode && barcodeLookup.data && barcodeLookup.data.length > 0 && (
           <div className="space-y-2">
             {barcodeLookup.data.map((item) => (
-              <FoodItemCard key={item.id} item={item} onSelect={onSelect} />
+              <FoodItemCard key={item.id} item={item} onSelect={handleSelect} />
             ))}
+          </div>
+        )}
+
+        {isBarcode && barcodeLookup.data && barcodeLookup.data.length === 0 && !barcodeLookup.isLoading && barcodeCached && (
+          <div className="space-y-2">
+            <p className="text-xs text-muted-foreground">Aus gemerkten Produkten (offline)</p>
+            <FoodItemCard item={barcodeCached} onSelect={handleSelect} />
           </div>
         )}
 
