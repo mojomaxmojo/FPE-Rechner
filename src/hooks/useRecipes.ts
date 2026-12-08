@@ -5,6 +5,11 @@ import { useCurrentUser } from "./useCurrentUser";
 import { RECIPE_EVENT_KIND, RECIPE_RELAY_URL } from "@/config/recipes";
 import { AUTHORIZED_NPUBS } from "@/config/app";
 import { decryptRecipeForSelf } from "@/lib/recipeCrypto";
+import {
+  loadRelayCache,
+  saveRelayCache,
+  RELAY_CACHE_KEYS,
+} from "@/lib/relayCache";
 import type { Recipe } from "@/types/nutrition";
 
 function getAuthorizedPubkeys(): string[] {
@@ -68,9 +73,17 @@ export function useRecipes() {
       }
 
       // Sort by creation date, newest first
-      return recipes.sort((a, b) => b.createdAtMs - a.createdAtMs);
+      const sorted = recipes.sort((a, b) => b.createdAtMs - a.createdAtMs);
+
+      // Keep decrypted data available offline until the next fetch.
+      saveRelayCache(RELAY_CACHE_KEYS.recipes, sorted);
+
+      return sorted;
     },
     enabled: Boolean(user),
     staleTime: 30 * 1000,
+    initialData: () => loadRelayCache<Recipe[]>(RELAY_CACHE_KEYS.recipes) ?? [],
+    // Treat cached data as stale so the relay is refreshed immediately.
+    initialDataUpdatedAt: 0,
   });
 }

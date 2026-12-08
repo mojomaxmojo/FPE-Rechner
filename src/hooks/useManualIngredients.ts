@@ -5,6 +5,11 @@ import { useCurrentUser } from "./useCurrentUser";
 import { INGREDIENT_EVENT_KIND, INGREDIENT_RELAY_URL } from "@/config/ingredients";
 import { AUTHORIZED_NPUBS } from "@/config/app";
 import { decryptIngredientForSelf } from "@/lib/ingredientCrypto";
+import {
+  loadRelayCache,
+  saveRelayCache,
+  RELAY_CACHE_KEYS,
+} from "@/lib/relayCache";
 import type { Ingredient } from "@/types/nutrition";
 
 function getAuthorizedPubkeys(): string[] {
@@ -67,9 +72,16 @@ export function useManualIngredients() {
         }
       }
 
+      // Keep decrypted data available offline until the next fetch.
+      saveRelayCache(RELAY_CACHE_KEYS.ingredients, ingredients);
+
       return ingredients.sort((a, b) => b.id.localeCompare(a.id));
     },
     enabled: Boolean(user),
     staleTime: 30 * 1000,
+    initialData: () =>
+      loadRelayCache<Ingredient[]>(RELAY_CACHE_KEYS.ingredients) ?? [],
+    // Treat cached data as stale so the relay is refreshed immediately.
+    initialDataUpdatedAt: 0,
   });
 }
