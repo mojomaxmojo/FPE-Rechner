@@ -22,7 +22,7 @@ export interface FoodItem {
   name: string;
   brand?: string;
   nutrientsPer100g: NutrientValues;
-  source: "off";
+  source: "off" | "staples";
 }
 
 export interface Ingredient {
